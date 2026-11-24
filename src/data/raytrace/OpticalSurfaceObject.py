@@ -478,6 +478,22 @@ class OpticalSurfaceObject(OpticalObject):
                         ray_tmin:np.ndarray|numbers.Number,
                         ray_tmax:np.ndarray|numbers.Number,
                         xp=np):
+        """
+        Calculates intersections between a batch of rays and the surface.
+
+        Args:
+        ray_pos: Starting positions of the rays.
+        ray_dir: Direction vectors of the rays. They do not need to be normalized.
+        Intersection distances are ray parameters relative to these vectors.
+        intersection: Intersection object to store the calculated positions,
+        normals, distances, and object identifiers.
+        ray_tmin: Minimum valid intersection parameters for each ray.
+        ray_tmax: Maximum valid intersection parameters for each ray.
+        xp: Array module used for computations (e.g. NumPy or CuPy).
+
+        Returns:
+        A boolean mask indicating which rays intersect the surface.
+        """
         shape = ray_pos.shape[:-1]
         update_mask = xp.zeros(shape=shape, dtype=bool)
         xyz = ray_pos - ArrayUtil.convert(self.midpoint, xp)
@@ -558,7 +574,12 @@ class OpticalSurfaceObject(OpticalObject):
             c_a = xp.sum(xp.square(xyz), axis=-1) - xp.square(dirproj_a) - self.directionLengthQ
             scal_a = xp.inner(directionNormalized, ray_dir)
             b_a = xp.sum(ray_dir * xyz, axis=-1) + scal_a * dirproj_a
-            a_a = 1 / (1 - xp.square(scal_a))
+
+            # More numerically stable than 1 - scal_a**2
+            #ray_perp = ray_dir - scal_a[..., None] * directionNormalized
+            #a_a = xp.sum(xp.square(ray_perp), axis=-1)
+
+            a_a = 1 / (1 - xp.square(scal_a)) #this line is problematic, because rays which are almost parallel will lead to high rounding errors.
             c_a *= a_a
             b_a *= a_a
             sqrt_a = xp.sqrt(xp.square(b_a) - c_a)
