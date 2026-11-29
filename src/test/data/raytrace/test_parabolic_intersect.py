@@ -49,12 +49,13 @@ in float64 (verified against 60-digit mpmath).
 Measured far-root accuracy (relative error vs the analytic reference,
 worst case over the tested angles):
 
-    float64  ~ 2.0e-11   (theta = 0.001, |t_far| ~ 2.0e7)
-    float32  ~ 4.9e-2    (theta = 0.001)
+    float64  ~ 1.5e-16   (round-off level)
+    float32  ~ 2.0e-07   (theta = 0.001, |t_far| ~ 2.0e7; limited by
+                          the float32 spacing of the root itself)
 
-The far-root inaccuracy is inherent to the input / rescale precision
-for these extremely shallow angles, not to the root formula.  The
-tolerances below are set with headroom above the measured worst
+The float32 far error is at the representation limit for roots of
+that magnitude (float32 ulp at 2e7 is ~2.4, i.e. ~1.2e-7 relative).
+The tolerances below are set with headroom above the measured worst
 cases.
 """
 
