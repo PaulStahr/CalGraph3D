@@ -70,17 +70,24 @@ from calgraph3d.data.raytrace.OpticalSurfaceObject import OpticalSurfaceObject
 from calgraph3d.data.raytrace.SurfaceType import SurfaceType
 
 
-def _parabolic_oso(dtype, max_radius: float = 25000.0) -> OpticalSurfaceObject:
+def _parabolic_oso(dtype, max_radius: float = 25000.0, surf=None,
+                   conic_constant: float = 1.0) -> OpticalSurfaceObject:
     """A z-axis paraboloid (L = 10 m), built directly (no scene/JVM).
 
     ``max_radius`` sets the geometric aperture radius.  The default of 1
     (f/1) would clip every hit of interest (the far hit is at |rho| ~ 2e4
     and even the 10-degree near hit is at |rho| ~ 2.3), so it is widened
     by default.
+
+    ``surf`` / ``conic_constant`` allow building a CUSTOM conic surface
+    instead; ``conic_constant=-1`` reproduces this paraboloid exactly
+    (see ``test_custom_intersect``).
     """
     dt = np.dtype(dtype)
     oso = OpticalSurfaceObject()
-    oso.surf = SurfaceType.PARABOLIC
+    oso.surf = SurfaceType.PARABOLIC if surf is None else surf
+    if oso.surf == SurfaceType.CUSTOM:
+        oso.conicConstant = conic_constant
     # Keep the OSO's own arrays in ``dtype`` so the whole intersection
     # computation runs in that precision (numpy would otherwise promote
     # the float32 ray arrays against float64 midpoint/direction).
@@ -97,21 +104,29 @@ def _parabolic_oso(dtype, max_radius: float = 25000.0) -> OpticalSurfaceObject:
 
 
 def intersect_near_axis(theta, dtype, max_radius: float = 25000.0,
-                        ray_tmin: float = 0.0):
+                        ray_tmin: float = 0.0, make_oso=None):
     """Intersect the near/far paraboloid axis ray; return ``(t, hit_pos)``.
 
     ``max_radius`` widens the aperture so the far (rear-side) hit
     (|rho| ~ 2e4) is not clipped; it also keeps the larger-angle near
     hits unclipped.  ``ray_tmin > 0`` skips the near hit so the far hit
-    is returned instead.
+    is returned instead.  ``make_oso`` is the surface factory
+    (``(dt, max_radius) -> OpticalSurfaceObject``); the default builds
+    the branch's own PARABOLIC surface, while ``test_custom_intersect``
+    passes a CUSTOM conic factory.
     """
     dt = np.dtype(dtype)
     pos, dir_ = _ray_origin_dir(theta)
     pos = pos.astype(dt).reshape(1, 3)
     dir_ = dir_.astype(dt).reshape(1, 3)
-    inter = Intersection(1, xp=np)
+    # ``object=`` uses an object array so the OSO id counter (global,
+    # unbounded) cannot overflow the default int8 when many surfaces are
+    # built in one process (e.g. running all intersection tests together);
+    # the id is never asserted on here.
+    inter = Intersection(1, xp=np, object=np.zeros(1, dtype=object))
     # xp is the array *module*; precision is carried by the ray arrays.
-    _parabolic_oso(dt, max_radius).getIntersection(
+    factory = _parabolic_oso if make_oso is None else make_oso
+    factory(dt, max_radius).getIntersection(
         pos, dir_, inter, ray_tmin, np.inf, xp=np)
     return float(inter.distance[0]), inter.position[0]
 

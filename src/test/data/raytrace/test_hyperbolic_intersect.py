@@ -117,9 +117,16 @@ def _unit(v):
     return v / np.linalg.norm(v)
 
 
-def make_oso(dtype):
+def make_oso(dtype, surf=None, conic_constant=1.0):
+    """Surface factory: HYPERBOLIC by default, or a CUSTOM conic surface
+    (e.g. ``surf=SurfaceType.CUSTOM, conic_constant=-2`` reproduces the
+    lower branch of this hyperboloid exactly; see the module docstring
+    of ``test_custom_intersect``).
+    """
     oso = OpticalSurfaceObject()
-    oso.surf = SurfaceType.HYPERBOLIC
+    oso.surf = SurfaceType.HYPERBOLIC if surf is None else surf
+    if oso.surf == SurfaceType.CUSTOM:
+        oso.conicConstant = conic_constant
     oso.midpoint = np.array([0.0, 0.0, 0.0], dtype=dtype)
     oso.direction = np.array([0.0, 0.0, L], dtype=dtype)
     oso.maxRadiusGeometric = MAX_R
@@ -161,8 +168,13 @@ def true_roots(pos, d):
     return sorted(roots)
 
 
-def hit_t(pos, d, dtype, tmin=0.0):
-    """Ray parameter returned by getIntersection, or None if no hit."""
+def hit_t(pos, d, dtype, tmin=0.0, make_oso=make_oso):
+    """Ray parameter returned by getIntersection, or None if no hit.
+
+    ``make_oso`` is the surface factory (``dtype -> OpticalSurfaceObject``);
+    the default builds the branch's own HYPERBOLIC surface, while
+    ``test_custom_intersect`` passes a CUSTOM conic factory.
+    """
     inter = Intersection(1, xp=np, object=np.zeros(1, dtype=object))
     make_oso(dtype).getIntersection(
         pos.astype(dtype).reshape(1, 3),
@@ -252,10 +264,11 @@ def _build_scenarios():
 SCENARIOS = _build_scenarios()
 
 
-def evaluate(case, pos, d, tmin, dtype):
+def evaluate(case, pos, d, tmin, dtype, make_oso=make_oso):
     """Return ``(t_expected, t_code, rel_err)`` for one scenario/dtype.
 
     ``t_code`` is None when the implementation reports no hit.
+    ``make_oso`` selects the surface (see ``hit_t``).
     """
     pos_d = pos.astype(dtype)
     d_d = d.astype(dtype)
@@ -263,7 +276,7 @@ def evaluate(case, pos, d, tmin, dtype):
     if not fwd:
         raise AssertionError(f"scenario {case!r} has no forward true root")
     t_expected = min(t for t in fwd if t >= tmin)
-    t_code = hit_t(pos, d, dtype, tmin)
+    t_code = hit_t(pos, d, dtype, tmin, make_oso=make_oso)
     if t_code is None:
         return t_expected, None, float("inf")
     rel = abs(t_code - t_expected) / abs(t_expected)
