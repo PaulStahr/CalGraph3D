@@ -287,7 +287,7 @@ class RaytraceScene:
         allowed_successors[-1].append(rg)
 
         for ibounce in range(maxBounces):
-            intersection = Intersection(position.shape[:-1], xp=xp)
+            intersection = Intersection(position.shape[:-1], xp=xp, dtype=position.dtype)
             if trajectory is not None:
                 trajectory.append(position.copy())
             direction /= xp.linalg.norm(direction, axis=-1, keepdims=True)
@@ -387,7 +387,7 @@ class RaytraceScene:
                                         color[mask] = blend_function(color[mask], object_color)
                                 elif isinstance(optical_object, MeshObject):
                                     faceIndex = intersection.faceIndex[mask]
-                                    object_color = xp.stack((faceIndex % 7, (faceIndex / 7) % 7, ((faceIndex / (7* 7)) % 7),xp.full(len(faceIndex), fill_value=8)), axis=-1) / 8
+                                    object_color = xp.stack((faceIndex % 7, (faceIndex / 7) % 7, ((faceIndex / (7* 7)) % 7),xp.full(len(faceIndex), fill_value=8, dtype=xp.float32)), axis=-1) / 8
                                     color[mask] = blend_function(color[mask], object_color)
 
                         case MaterialType.REFLECTION:

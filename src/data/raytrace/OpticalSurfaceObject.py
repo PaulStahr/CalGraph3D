@@ -495,15 +495,24 @@ class OpticalSurfaceObject(OpticalObject):
         A boolean mask indicating which rays intersect the surface.
         """
         shape = ray_pos.shape[:-1]
+        dtype = ray_pos.dtype
         update_mask = xp.zeros(shape=shape, dtype=bool)
-        xyz = ray_pos - ArrayUtil.convert(self.midpoint, xp)
-        directionNormalized = ArrayUtil.convert(self.directionNormalized, xp)
-        midpoint = ArrayUtil.convert(self.midpoint, xp)
+        midpoint = ArrayUtil.convert(self.midpoint, xp, dtype=dtype)
+        directionLength = ArrayUtil.convert(self.directionLength, xp, dtype=dtype)
+        directionLengthQ = ArrayUtil.convert(self.directionLengthQ, xp, dtype=dtype)
+        xyz = ray_pos - midpoint
+        directionNormalized = ArrayUtil.convert(self.directionNormalized, xp, dtype=dtype)
 
         def get_distance_mask(t: numbers.Number | xp.ndarray, ray_mask: xp.ndarray):
             tmin_ok = (ray_tmin[ray_mask] if isinstance(ray_tmin, xp.ndarray) else ray_tmin) < t
             tmax_ok = t < (ray_tmax[ray_mask] if isinstance(ray_tmax, xp.ndarray) else ray_tmax)
             return xp.nonzero(tmin_ok & tmax_ok)[0]
+
+        def get_roots(a, b, c, sqrt):
+            # Roots of a t^2 + 2 b t + c = 0 in ascending order, computed without cancellation
+            q = -(b + xp.copysign(sqrt, b))
+            r0, r1 = q / a, c / q
+            return xp.fmin(r0, r1), xp.fmax(r0, r1)
 
         if self.surf == SurfaceType.FLAT:
             alpha = -xp.inner(directionNormalized, xyz) / xp.inner(directionNormalized, ray_dir)
@@ -538,19 +547,17 @@ class OpticalSurfaceObject(OpticalObject):
                     intersection.object[mask_d2a] = self.id
             return update_mask
         elif self.surf == SurfaceType.HYPERBOLIC:
-            dirproj = self.directionLength - xp.inner(directionNormalized, xyz)
-            c_a = xp.sum(xp.square(xyz), axis=-1) - 2 * xp.square(dirproj) - self.directionLengthQ
+            dirproj = directionLength - xp.inner(directionNormalized, xyz)
+            c_a = xp.sum(xp.square(xyz), axis=-1) - 2 * xp.square(dirproj) - directionLengthQ
             scal_a = xp.inner(directionNormalized, ray_dir)
             b_a = xp.sum(ray_dir * xyz, axis=-1) + 2 * scal_a * dirproj
-            a_a = 1 / (1 - 2 * xp.square(scal_a))
-            c_a *= a_a
-            b_a *= a_a
-            sqrt_a = xp.sqrt(xp.square(b_a) - c_a)
+            a_a = 1 - 2 * xp.square(scal_a)
+            sqrt_a = xp.sqrt(xp.square(b_a) - a_a * c_a)
             mask_b2a = xp.nonzero(sqrt_a >= 0)[0]
+            alpha_b, alpha2_b = get_roots(a_a[mask_b2a], b_a[mask_b2a], c_a[mask_b2a], sqrt_a[mask_b2a])
             for i in (FaceDirection.FRONT, FaceDirection.BACK):
                 if len(mask_b2a) == 0:
                     break
-                alpha_b = -b_a[mask_b2a] - sqrt_a[mask_b2a]
                 mask_c2b = get_distance_mask(alpha_b, mask_b2a)
                 if len(mask_c2b) > 0:
                     mask_c2a = mask_b2a[mask_c2b]
@@ -566,12 +573,13 @@ class OpticalSurfaceObject(OpticalObject):
                         intersection.object[mask_d2a] = self
                         intersection.distance[mask_d2a] = alpha_d
                         update_mask[mask_d2a] = True
-                        mask_b2a = xp.nonzero(xp.isfinite(sqrt_a) & ~update_mask)[0]
-                sqrt_a = -sqrt_a
+                        mask_r2b = xp.nonzero(~update_mask[mask_b2a])[0]
+                        mask_b2a, alpha2_b = mask_b2a[mask_r2b], alpha2_b[mask_r2b]
+                alpha_b = alpha2_b
             return update_mask
         elif self.surf == SurfaceType.PARABOLIC:
-            dirproj_a = self.directionLength - xp.inner(directionNormalized, xyz)
-            c_a = xp.sum(xp.square(xyz), axis=-1) - xp.square(dirproj_a) - self.directionLengthQ
+            dirproj_a = directionLength - xp.inner(directionNormalized, xyz)
+            c_a = xp.sum(xp.square(xyz), axis=-1) - xp.square(dirproj_a) - directionLengthQ
             scal_a = xp.inner(directionNormalized, ray_dir)
             b_a = xp.sum(ray_dir * xyz, axis=-1) + scal_a * dirproj_a
 
@@ -579,15 +587,13 @@ class OpticalSurfaceObject(OpticalObject):
             #ray_perp = ray_dir - scal_a[..., None] * directionNormalized
             #a_a = xp.sum(xp.square(ray_perp), axis=-1)
 
-            a_a = 1 / (1 - xp.square(scal_a)) #this line is problematic, because rays which are almost parallel will lead to high rounding errors.
-            c_a *= a_a
-            b_a *= a_a
-            sqrt_a = xp.sqrt(xp.square(b_a) - c_a)
+            a_a = 1 - xp.square(scal_a)
+            sqrt_a = xp.sqrt(xp.square(b_a) - a_a * c_a)
             mask_b2a = xp.nonzero(sqrt_a >= 0)[0]
+            alpha_b, alpha2_b = get_roots(a_a[mask_b2a], b_a[mask_b2a], c_a[mask_b2a], sqrt_a[mask_b2a])
             for i in range(2):
                 if len(mask_b2a) == 0:
                     break
-                alpha_b = -b_a[mask_b2a] - sqrt_a[mask_b2a]
                 mask_c2b = get_distance_mask(alpha_b, mask_b2a)
                 if len(mask_c2b) > 0:
                     mask_c2a = mask_b2a[mask_c2b]
@@ -602,24 +608,24 @@ class OpticalSurfaceObject(OpticalObject):
                         intersection.object[mask_d2a] = self.id
                         intersection.distance[mask_d2a] = alpha_d
                         update_mask[mask_d2a] = True
-                        mask_b2a = xp.nonzero(xp.isfinite(sqrt_a) & ~update_mask)[0]
-                sqrt_a = -sqrt_a
+                        mask_r2b = xp.nonzero(~update_mask[mask_b2a])[0]
+                        mask_b2a, alpha2_b = mask_b2a[mask_r2b], alpha2_b[mask_r2b]
+                alpha_b = alpha2_b
             return update_mask
         elif self.surf == SurfaceType.CUSTOM:
-            dirproj_a = self.directionLength - xp.inner(directionNormalized, xyz)
-            c_a = xp.sum(xp.square(xyz), axis=-1) + self.conicConstant * xp.square(dirproj_a) - self.directionLengthQ
+            conicConstant = ArrayUtil.convert(self.conicConstant, xp, dtype=dtype)
+            dirproj_a = directionLength - xp.inner(directionNormalized, xyz)
+            c_a = xp.sum(xp.square(xyz), axis=-1) + conicConstant * xp.square(dirproj_a) - directionLengthQ
             scal_a = xp.inner(directionNormalized, ray_dir)
-            b_a = xp.sum(ray_dir * xyz, axis=-1) - self.conicConstant * scal_a * dirproj_a
-            a_a = 1 / (1 + self.conicConstant * xp.square(scal_a))
-            c_a *= a_a
-            b_a *= a_a
-            sqrt_a = xp.sqrt(xp.square(b_a) - c_a)
+            b_a = xp.sum(ray_dir * xyz, axis=-1) - conicConstant * scal_a * dirproj_a
+            a_a = 1 + conicConstant * xp.square(scal_a)
+            sqrt_a = xp.sqrt(xp.square(b_a) - a_a * c_a)
             mask_b2a = xp.nonzero(xp.isfinite(sqrt_a))[0]
+            alpha_b, alpha2_b = get_roots(a_a[mask_b2a], b_a[mask_b2a], c_a[mask_b2a], sqrt_a[mask_b2a])
             for i in (FaceDirection.FRONT, FaceDirection.BACK):
                 if len(mask_b2a) == 0:
                     break
                 if self.faceDirection == i or self.faceDirection == FaceDirection.BOTH:
-                    alpha_b = -b_a[mask_b2a] - sqrt_a[mask_b2a]
                     mask_c2b = get_distance_mask(alpha_b, mask_b2a)
                     if len(mask_c2b) > 0:
                         mask_c2a = mask_b2a[mask_c2b]
@@ -644,15 +650,16 @@ class OpticalSurfaceObject(OpticalObject):
                                 mask_e2a, intersection_pos_e, dotProd_e = mask_d2a, intersection_pos_d, dotProd_d
 
                             intersection.position[mask_e2a] = intersection_pos_e
-                            intersection.normal[mask_e2a] = intersection_pos_e - midpoint[xp.newaxis,:] - (directionNormalized[xp.newaxis,:] * self.conicConstant) * dotProd_e[:,xp.newaxis]
+                            intersection.normal[mask_e2a] = intersection_pos_e - midpoint[xp.newaxis,:] - (directionNormalized[xp.newaxis,:] * conicConstant) * dotProd_e[:,xp.newaxis]
                             intersection.object[mask_e2a] = self.id
                             intersection.distance[mask_e2a] = alpha_d
                             update_mask[mask_e2a] = True
-                            mask_b2a = xp.nonzero(xp.isfinite(sqrt_a) & ~update_mask)[0]
-                sqrt_a = -sqrt_a
+                            mask_r2b = xp.nonzero(~update_mask[mask_b2a])[0]
+                            mask_b2a, alpha2_b = mask_b2a[mask_r2b], alpha2_b[mask_r2b]
+                alpha_b = alpha2_b
             return update_mask
         elif self.surf == SurfaceType.SPHERICAL:
-            c_a = xp.sum(xp.square(xyz), axis=-1) - self.directionLengthQ
+            c_a = xp.sum(xp.square(xyz), axis=-1) - directionLengthQ
             b_a = xp.sum(ray_dir * xyz, axis=-1)
             sqrt_a = xp.square(b_a) - c_a
             mask_b2a = xp.nonzero(sqrt_a >= 0)[0]
@@ -696,7 +703,7 @@ class OpticalSurfaceObject(OpticalObject):
             return update_mask
         elif self.surf == SurfaceType.CYLINDER:
             dirproj = -xp.inner(directionNormalized, xyz)
-            q = xp.sum(xp.square(xyz), axis=-1) - xp.square(dirproj) - self.directionLengthQ
+            q = xp.sum(xp.square(xyz), axis=-1) - xp.square(dirproj) - directionLengthQ
             scal = directionNormalized.dot(ray_dir)
             p = xp.sum(ray_dir * xyz, axis=-1) + dirproj * scal
             a_a = 1 / (1 - scal * scal)
@@ -708,7 +715,8 @@ class OpticalSurfaceObject(OpticalObject):
                 mask_b2a = get_distance_mask(ray_t, slice(None))
                 if len(mask_b2a) > 0:
                     dotProd = dirproj - scal * ray_t
-                    if dotProd >= self.dotProdUpperBound2 and dotProd <= self.dotProdLowerBound2:
+                    mask_c2b = xp.nonzero((self.dotProdUpperBound2 <= dotProd) & (dotProd <= self.dotProdLowerBound2))
+                    if len(mask_c2b) > 0:
                         intersection.position.set(ray_pos, ray_dir, ray_t)
                         intersection.normal.set(intersection.position, midpoint, directionNormalized, dotProd)
                         intersection.object = self

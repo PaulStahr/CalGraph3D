@@ -80,7 +80,7 @@ class RayGenerator:
                     raise ValueError(f"Unsupported surface type: {surf.surf}")
             self.cos_arc_open = 1 - math.cos(self.arc_open)
 
-    def generate(self, num_rays:int, xp=np):
+    def generate(self, num_rays:int, dtype=None, xp=np):
         if self.source.modCount != self.modCount:
             self.init()
             self.modCount = self.source.modCount
@@ -104,28 +104,28 @@ class RayGenerator:
                         position = surf.midpoint[xp.newaxis,...] + self.v0[xp.newaxis,...] * xp.linspace(-1,1,num_rays)
 
                 case SurfaceType.SPHERICAL:
-                    direction = ArrayUtil.convert(surf.direction,xp)[xp.newaxis,...]
+                    direction = ArrayUtil.convert(surf.direction,xp,dtype=dtype)[xp.newaxis,...]
+                    v0 = ArrayUtil.convert(self.v0, xp, dtype=dtype)
                     if self.threeDimensional:
                         if math.isnan(self.elevation):
-                            elevation = xp.arccos(1 - xp.asarray(self.rng.random(num_rays)) * self.cos_arc_open)[..., xp.newaxis]
+                            elevation = xp.arccos(1 - xp.asarray(self.rng.random(num_rays), dtype=dtype) * self.cos_arc_open)[..., xp.newaxis]
                         else:
                             elevation = self.elevation
                         if math.isnan(self.azimuth):
-                            azimuth = (xp.asarray(self.rng.random(num_rays)) * (2 * math.pi))[..., xp.newaxis]
+                            azimuth = (xp.asarray(self.rng.random(num_rays), dtype=dtype) * (2 * math.pi))[..., xp.newaxis]
                         else:
                             azimuth = self.azimuth
 
                         sin = xp.sin(elevation)
-                        v0 = ArrayUtil.convert(self.v0, xp)
-                        v1 = ArrayUtil.convert(self.v1, xp)
+                        v1 = ArrayUtil.convert(self.v1, xp, dtype=dtype)
                         direction = (direction * xp.cos(elevation)
                                      + v0[xp.newaxis, ...] * (sin * xp.sin(azimuth))
                                      + v1[xp.newaxis, ...] * (sin * xp.cos(azimuth)))
                     else:
                         alpha = 0 if num_rays <= 1 else (xp.linspace(-1,1,num_rays) * self.arc_open)[..., xp.newaxis]
-                        direction = surf.direction[xp.newaxis, ...] * xp.cos(alpha) + self.v0[xp.newaxis, ...] * xp.sin(alpha)
+                        direction = surf.direction[xp.newaxis, ...] * xp.cos(alpha) + v0[xp.newaxis, ...] * xp.sin(alpha)
 
-                    position = xp.asarray(surf.midpoint[xp.newaxis, ...]) + direction
+                    position = xp.asarray(surf.midpoint[xp.newaxis, ...], dtype=dtype) + direction
 
                     if False:# or surf.alpha_as_radius:
                         color = surf.read_color(position, direction)
@@ -169,8 +169,12 @@ class RayGenerator:
                 projection_vector = self.projection_vector,
                 rng = self.rng,
                 three_dimensional=self.threeDimensional or isinstance(self.source, MeshObject),
-                xp=xp
+                xp=xp,
+                dtype=dtype
             )
+        if dtype is not None:
+            position = position.astype(dtype, copy=False)
+            direction = direction.astype(dtype, copy=False)
         return position, direction
 
     @staticmethod
@@ -195,8 +199,8 @@ class RayGenerator:
         direction /= xp.linalg.norm(direction, axis=-1, keepdims=True)
         num_rays = direction.shape[0]
         if three_dimensional:
-            w = xp.asarray(rng.random(num_rays), dtype=dtype) * xp.square(diffuse)
-            rho = xp.asarray(rng.random(num_rays), dtype=dtype) * 2 * xp.pi
+            w = xp.asarray(rng.random(num_rays), dtype=dtype) * xp.array(xp.square(diffuse), dtype=dtype)
+            rho = xp.asarray(rng.random(num_rays), dtype=dtype) * (2 * xp.pi)
             r = xp.sqrt(w)
             z = xp.sqrt(1 - w)
             f = xp.stack([

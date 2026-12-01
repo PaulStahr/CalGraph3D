@@ -10,15 +10,18 @@ class Intersection:
                  distance=None,
                  textureCoords=None,
                  faceIndex = None,
+                 dtype=None,
                  xp=np):
+        if dtype is None:
+            dtype = xp.float64
         if isinstance(shape, int):
             shape = (shape,)
-        self.position = xp.full(shape=(*shape, 3), fill_value=xp.nan) if position is None else position
-        self.normal = xp.full(shape=(*shape, 3), fill_value=xp.nan) if normal is None else normal
+        self.position = xp.full(shape=(*shape, 3), fill_value=xp.nan, dtype=dtype) if position is None else position
+        self.normal = xp.full(shape=(*shape, 3), fill_value=xp.nan, dtype=dtype) if normal is None else normal
         self.object = xp.full(shape=shape, fill_value=-1, dtype=xp.int8) if object is None else object
-        self.distance = xp.zeros(shape=shape) if distance is None else distance
+        self.distance = xp.zeros(shape=shape, dtype=dtype) if distance is None else distance
         self.faceIndex = xp.full(shape=shape, fill_value=-1, dtype=xp.int32) if faceIndex is None else faceIndex
-        self.textureCoords = xp.full(shape=(*shape, 2), fill_value=xp.nan) if textureCoords is None else textureCoords
+        self.textureCoords = xp.full(shape=(*shape, 2), fill_value=xp.nan, dtype=xp.float32) if textureCoords is None else textureCoords
 
     def __getitem__(self, item):
         return Intersection(self.position[item].shape[:-1],
