@@ -37,15 +37,16 @@ class MeshObject(OpticalObject):
             self,
             positions:np.ndarray=None,
             textureCoordinate:np.ndarray=None,
+            dtype=None,
             xp=np):
-        result = ArrayUtil.convert(self.color, xp)
+        result = ArrayUtil.convert(self.color, xp, dtype=dtype)
         if self.texture is not None:
-            tCol = self.texture.getColor(textureCoordinate, xp)
+            tCol = self.texture.getColor(textureCoordinate, xp, dtype=dtype)
             if result is not None:
                 result = result * tCol
             else:
                 result = tCol
-        return ArrayUtil.convert(result, xp)
+        return ArrayUtil.convert(result, xp, dtype=dtype)
 
     def getIntersection(self,
                         position:np.ndarray,

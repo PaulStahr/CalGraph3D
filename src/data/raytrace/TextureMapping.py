@@ -62,6 +62,7 @@ class SphericalMapping(TextureMapping):
     def mapCartToTex(self, coords, xp=np, density=False):
         azimuth = xp.arctan2(coords[...,1], coords[...,0]) * INV_TWO_PI + 0.5
         elevation = xp.arctan2(np.linalg.norm(coords[...,0:2], axis=-1), coords[...,2]) * INV_PI
+        print(elevation.dtype)
         return xp.stack((azimuth, elevation),axis=-1)
 
     def mapTexToCart(self, tex_coords, xp=np):
@@ -145,7 +146,7 @@ class FlatMapping(TextureMapping):
         return coords[..., 0:2] + 0.5
 
     def mapTexToCart(self, tex_coords):
-        return np.stack((tex_coords - 0.5, np.zeros(shape=(*tex_coords.shape[:-1], 1))), axis=-1)
+        return np.stack((tex_coords - 0.5, np.zeros(shape=(*tex_coords.shape[:-1], 1), dtype=tex_coords.dtype)), axis=-1)
 
     def mapTexToSpherical(self, tex_coords):
         return tex_coords

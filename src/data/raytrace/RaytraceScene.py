@@ -53,7 +53,6 @@ def blendFunc(srcFactor: BlendFactor,
 
     def blend(destination_color: np.ndarray,
               source_color: np.ndarray) -> np.ndarray:
-
         Cd = destination_color[..., :3]
         Ad = destination_color[..., 3:4]
 
@@ -327,13 +326,14 @@ class RaytraceScene:
                     if self.texture is not None and color is not None:
                         update2global = mask[update_mask]
                         texture_coordinates = self.textureMapping.mapCartToTex(direction[update2global], xp=xp)
-                        object_color = self.texture.getColor(texture_coordinates, xp=xp)
+                        object_color = self.texture.getColor(texture_coordinates, xp=xp, dtype=color.dtype)
                         if object_color.shape[-1] != 4:
                             object_color = xp.concatenate([object_color, xp.ones(shape=(object_color.shape[0], 1), dtype=object_color.dtype)], axis=-1)
                         #color[update2global] *= object_color
                         color[update2global] = blend_function(color[update2global], object_color)
 
             allowed_successors = [list() for _ in range(len(optical_objects) + 1)]
+            dtype = position.dtype
             for i_optical_object, optical_object in enumerate(optical_objects):
                 cur_possible_intersectors = possible_intersectors[i_optical_object]
                 if len(cur_possible_intersectors) == 0:
@@ -352,6 +352,7 @@ class RaytraceScene:
                                     object_color = optical_object.getColor(
                                         positions=active_intersection.position,
                                         textureCoordinate=active_intersection.textureCoords,
+                                        dtype=color.dtype,
                                         xp=xp)
                                     assert object_color is not None, f"Optical object {optical_object.label} returned None as color"
                                     assert isinstance(object_color, xp.ndarray), f"Optical object {optical_object.label} returned non-array as color"
@@ -375,6 +376,7 @@ class RaytraceScene:
                             iorq = optical_object.get_iorq(
                                 position=active_intersection.position,
                                 non_inverted=c>0,
+                                dtype=dtype,
                                 xp=xp)
                             tmp = iorq * normaldot / xp.square(c) + 1
                             position[mask] = active_intersection.position
@@ -382,7 +384,7 @@ class RaytraceScene:
 
                             if color is not None:
                                 if isinstance(optical_object, OpticalSurfaceObject):
-                                    object_color = optical_object.getColor(active_intersection.position, xp=xp)
+                                    object_color = optical_object.getColor(active_intersection.position, xp=xp, dtype=color.dtype)
                                     if object_color is not None:
                                         color[mask] = blend_function(color[mask], object_color)
                                 elif isinstance(optical_object, MeshObject):

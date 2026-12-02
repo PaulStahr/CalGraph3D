@@ -51,19 +51,25 @@ class OpticalVolumeObject(OpticalObject):
             raise ValueError("Invalid transformation kind. Use 'globalToUnit' or 'unitToGlobal'.")
         self.update()
 
-    def getRefractiveIndex(self, positions:np.ndarray):
+    def getRefractiveIndex(self, positions:np.ndarray, dtype=None):
         globalToCudaCubes = self.globalToCudaCubes.convert2lib(ArrayUtil.getArrayModule(positions))
         positions = globalToCudaCubes.apply(positions)
         if self.volume is None:
-            return np.full(shape=positions.shape[0:-1],fill_value=np.nan)
-        return self.volume.evaluate_ior(positions)
+            return np.full(shape=positions.shape[0:-1],fill_value=np.nan, dtype=dtype)
+        result = self.volume.evaluate_ior(positions)
+        if dtype is not None:
+            result = result.astype(dtype)
+        return result
 
-    def evaluate_inner_outer(self, positions):
+    def evaluate_inner_outer(self, positions, dtype=None):
         globalToCudaCubes = self.globalToCudaCubes.convert2lib(ArrayUtil.getArrayModule(positions))
         positions = globalToCudaCubes.apply(positions)
         if self.volume is None:
-            return np.full(shape=positions.shape[0:-1], fill_value=np.nan)
-        return self.volume.evaluate_translucency(positions)
+            return np.full(shape=positions.shape[0:-1], fill_value=np.nan, dtype=dtype)
+        result = self.volume.evaluate_translucency(positions)
+        if dtype is not None:
+            result = result.astype(dtype)
+        return result
 
     def setSize(self, shape):
         self.shape = shape
@@ -87,6 +93,8 @@ class OpticalVolumeObject(OpticalObject):
             return None, None
 
     def getIorRange(self, domain="valid"):
+        if self.volume is None:
+            return np.nan, np.nan
         return self.volume.get_ior_range(domain=domain)
 
     @override
@@ -110,13 +118,15 @@ class OpticalVolumeObject(OpticalObject):
         position = OpticalVolume.convert(position, xp)
         direction = OpticalVolume.convert(direction, xp)
         position = cudaCubesToGlobal.apply(position)
-        direction = self.cudaCubesToGlobal.apply(direction, only_linear=True)
+        direction = globalToCudaCubesScaled.inv().apply(direction, only_linear=True)
         return position, direction, iterations
 
-    def getVertexPositions(self,xp=np):
-        grid = xp.mgrid[tuple([slice(0,size) for size in self.shape])] + 0.5
-        grid = self.cudaCubesToGlobal.apply(xp.moveaxis(grid, 0, -1))
-        return grid
+    def getVertexPositions(self, xp=np, dtype=None):
+        dtype = dtype or xp.float32
+        grid = xp.stack(xp.meshgrid(
+                *[xp.arange(0.5, size, dtype=dtype) for size in self.shape],
+                indexing="ij"),axis=-1)
+        return self.cudaCubesToGlobal.apply(grid)
 
     @override
     def getIntersection(
@@ -135,7 +145,7 @@ class OpticalVolumeObject(OpticalObject):
         position_local = globalToCudaCubes.apply(position)
         direction_local = globalToCudaCubes.apply(direction, only_linear=True)
         dirdot0 = -position_local / direction_local
-        dirdot1 = (shape[xp.newaxis, :] - position_local) / direction_local
+        dirdot1 = (shape[xp.newaxis, :].astype(position_local.dtype) - position_local) / direction_local
         mindot = xp.minimum(dirdot0, dirdot1)
         maxdot = xp.maximum(dirdot0, dirdot1)
         firstcontact = xp.argmin(mindot, axis=-1)

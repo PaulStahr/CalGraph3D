@@ -448,16 +448,17 @@ class OpticalSurfaceObject(OpticalObject):
             self,
             positions:np.ndarray=None,
             textureCoordinate:np.ndarray=None,
+            dtype=None,
             xp=np):
-        result = ArrayUtil.convert(self.color, xp)
+        result = ArrayUtil.convert(self.color, xp, dtype=dtype)
         if self.texture is not None:
             texcoords = self.getTextureCoordinates(positions, xp)
-            tCol = self.texture.getColor(texcoords, xp)
+            tCol = self.texture.getColor(texcoords, xp, dtype=dtype)
             if result is not None:
                 result = result * tCol
             else:
                 result = tCol
-        return ArrayUtil.convert(result, xp)
+        return ArrayUtil.convert(result, xp, dtype=dtype)
 
 
     def getNearestSurfacePoint(self, position:np.ndarray, xp=np):
@@ -668,7 +669,7 @@ class OpticalSurfaceObject(OpticalObject):
                 b_b = b_a[mask_b2a]
                 dirproj_b = xp.inner(directionNormalized, xyz[mask_b2a])
                 scal_b = xp.inner(directionNormalized, ray_dir[mask_b2a])
-                mask_c2b = xp.arange(len(mask_b2a),dtype=int)
+                mask_c2b = xp.arange(len(mask_b2a),dtype=xp.int32)
                 for i in (FaceDirection.FRONT, FaceDirection.BACK):
                     if len(mask_c2b) == 0:
                         break
@@ -729,26 +730,34 @@ class OpticalSurfaceObject(OpticalObject):
         self,
         position=None,
         non_inverted=None,
+        dtype=None,
         xp=np):
         if self.iorq is not None: #Most common fastpath
+            iorq = self.iorq
             if non_inverted is None:
-                return self.iorq
-            return xp.where(non_inverted, self.iorq, self.inviorq)
+                return iorq
+            inviorq = self.inviorq
+            if dtype is not None:
+                iorq = xp.asarray(iorq, dtype=dtype)
+                inviorq = xp.asarray(inviorq, dtype=dtype)
+            return xp.where(non_inverted, iorq, inviorq)
         if isinstance(self.ior0, numbers.Number):
             ior0 = self.ior0
         elif isinstance(self.ior0, OpticalVolumeObject):
-            ior0 = self.ior0.getRefractiveIndex(position)
+            ior0 = self.ior0.getRefractiveIndex(position, dtype=dtype)
         else:
             raise Exception(f"Unknown ior type {self.ior0}")
         if isinstance(self.ior1, numbers.Number):
             ior1 = self.ior1
         elif isinstance(self.ior1, OpticalVolumeObject):
-            ior1 = self.ior1.getRefractiveIndex(position)
+            ior1 = self.ior1.getRefractiveIndex(position, dtype=dtype)
         else:
             raise Exception(f"Unknown ior type {self.ior1}")
         iorq = ior0 / ior1
         iorq = xp.square(iorq) - 1
         if non_inverted is not None:
+            if dtype is not None:
+                iorq = xp.assarray(iorq, dtype=dtype)
             iorq = xp.where(non_inverted, iorq, 1 / iorq)
         return iorq
 

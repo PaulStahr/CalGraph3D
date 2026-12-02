@@ -25,7 +25,7 @@ class TextureObject(OpticalObject):
         cf = c * axis_shape
         if round:
             cf = xp.round(cf)
-        ci = cf.astype(int)
+        ci = cf.astype(xp.int32)
         if not doubleCoord:
             match extend_mode:
                 case "clip":
@@ -44,7 +44,7 @@ class TextureObject(OpticalObject):
                 c0 = ci % axis_shape
             case _:
                 raise ValueError(f"Invalid extend mode: {extend_mode}")
-        cr = (cf - c0)[..., *[np.newaxis] * (ndim - 2)]
+        cr = (cf - c0.astype(cf.dtype))[..., *[np.newaxis] * (ndim - 2)]
         cl = 1.0 - cr
         return c0, c1, cl, cr
 
@@ -58,7 +58,7 @@ class TextureObject(OpticalObject):
             round,
             doubleCoord=False,
             xp=xp)
-        y = self.getDoubleCoord(
+        y = TextureObject.getDoubleCoord(
             coords[..., 0],
             self.data.shape[1],
             self.extendY,
@@ -75,7 +75,7 @@ class TextureObject(OpticalObject):
             self.extendX,
             self.data.ndim,
             xp=xp)
-        y0, y1, yl, yr = self.getDoubleCoord(
+        y0, y1, yl, yr = TextureObject.getDoubleCoord(
             coords[..., 0],
             self.data.shape[1],
             self.extendY,
@@ -83,10 +83,10 @@ class TextureObject(OpticalObject):
             xp=xp)
 
         if self.data.dtype == np.uint8:
-            xp.add.at(self.data, (x0, y0), (color * xl * yl).astype(self.data.dtype) * 255)
-            xp.add.at(self.data, (x0, y1), (color * xl * yr).astype(self.data.dtype) * 255)
-            xp.add.at(self.data, (x1, y0), (color * xr * yl).astype(self.data.dtype) * 255)
-            xp.add.at(self.data, (x1, y1), (color * xr * yr).astype(self.data.dtype) * 255)
+            xp.add.at(self.data, (x0, y0), (color * xl * yl * 255).astype(self.data.dtype))
+            xp.add.at(self.data, (x0, y1), (color * xl * yr * 255).astype(self.data.dtype))
+            xp.add.at(self.data, (x1, y0), (color * xr * yl * 255).astype(self.data.dtype))
+            xp.add.at(self.data, (x1, y1), (color * xr * yr * 255).astype(self.data.dtype))
         else:
             xp.add.at(self.data, (x0, y0), (color * xl * yl).astype(self.data.dtype))
             xp.add.at(self.data, (x0, y1), (color * xl * yr).astype(self.data.dtype))
@@ -101,13 +101,12 @@ class TextureObject(OpticalObject):
             self.extendX,
             self.data.ndim,
             xp=xp)
-        y0, y1, yl, yr = self.getDoubleCoord(
+        y0, y1, yl, yr = TextureObject.getDoubleCoord(
             coords[..., 0],
             self.data.shape[1],
             self.extendY,
             self.data.ndim,
             xp=xp)
-
         c00 = ArrayUtil.convert(self.data[x0, y0], xp)
         c01 = ArrayUtil.convert(self.data[x0, y1], xp)
         c10 = ArrayUtil.convert(self.data[x1, y0], xp)
